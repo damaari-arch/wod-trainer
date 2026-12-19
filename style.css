@@ -19,3 +19,5 @@ body[data-page="active"][data-training="yes"] .training-heading{align-items:cent
  body[data-page="active"][data-training="yes"] .repbuttons button{min-height:48px}
  body[data-page="active"][data-training="yes"] .repcount{font-size:38px}
 }
+
+.cloud-panel{display:grid;gap:12px}.cloud-panel input{width:100%;box-sizing:border-box}.cloud-status{font-size:14px;color:var(--muted);overflow-wrap:anywhere}.cloud-buttons{display:flex;gap:8px;flex-wrap:wrap}.cloud-panel .small{line-height:1.45}.cloud-panel .modalfooter{margin-top:0}@media(max-width:500px){.top-actions{gap:4px}.top-actions .compact{padding:7px;font-size:11px}.mobilebrand{font-size:14px}.top-actions #newWorkout{white-space:nowrap}}
