@@ -10,15 +10,15 @@ const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==="object"?Obje
 const eq=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 const get=(k,fallback)=>{try{return JSON.parse(localStorage.getItem(k))??fallback}catch{return fallback}};
 const set=(k,v)=>{try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
-const fresh=()=>({workouts:clone(seed),history:[],favs:[],active:null,sound:true,audioMode:"mix",audioVolume:50});
-const snapshot=s=>({workouts:clone(s.workouts),history:clone(s.history),favs:clone(s.favs),audioMode:s.audioMode,audioVolume:s.audioVolume});
+const fresh=()=>({workouts:clone(seed),history:[],favs:[],active:null,sound:true,audioMode:"mix",audioVolume:50,wod300Added:true});
+const snapshot=s=>({workouts:clone(s.workouts),history:clone(s.history),favs:clone(s.favs),audioMode:s.audioMode,audioVolume:s.audioVolume,wod300Added:true});
 const defaults=snapshot(fresh());
 const valid=s=>s&&Array.isArray(s.workouts)&&Array.isArray(s.history)&&Array.isArray(s.favs)&&s.workouts.every(x=>x&&typeof x.id==="string"&&Array.isArray(x.moves))&&s.history.every(x=>x&&typeof x.id==="string"&&x.w&&Array.isArray(x.w.moves))&&["mix","duck","silent"].includes(s.audioMode)&&Number.isFinite(s.audioVolume);
 let session=get(SESSION,null),account=null,base=null,revision=null,busy=false,timer=null,paused=false,conflict=null,notice="Local mode · sign in for sync",retryAt=0,refreshPromise=null,recovery=null;
 function status(t){notice=t;updateUI()}
 function updateUI(){
  const btn=$("cloudAccount");if(btn){btn.textContent=account?"Account ✓":"Account";btn.title=notice;btn.setAttribute("aria-label",notice)}
- const foot=document.querySelector(".sidefoot");if(foot)foot.textContent="V1.2.1 · "+(account?(paused?"Sync paused":busy?"Syncing":notice.startsWith("Synced")?"Cloud synced":"Local cache"):"Local history");
+ const foot=document.querySelector(".sidefoot");if(foot)foot.textContent="V1.3 · "+(account?(paused?"Sync paused":busy?"Syncing":notice.startsWith("Synced")?"Cloud synced":"Local cache"):"Local history");
  const el=$("cloudStatus");if(el)el.textContent=notice;
  const signed=$("cloudSigned");if(signed)signed.textContent=account?session?.user?.email||"Signed in":"Not signed in";
  for(const id of ["cloudSignIn","cloudSignOut","cloudSync","cloudUseRemote","cloudKeepLocal","cloudForgot"]){const b=$(id);if(b)b.disabled=busy||!!state.active}
@@ -30,15 +30,15 @@ function queue(){if(!account||!session||paused)return;clearTimeout(timer);timer=
 function loadAccount(s,importGuest){
  const id=s.user?.id;if(!id)throw Error("Invalid sign-in response");
  const guest=clone(state),saved=get(CACHE+id,null);
- account=id;session=s;base=saved&&valid(saved.base)?saved.base:clone(defaults);revision=saved?.revision??null;
- state=saved&&valid(saved.local)?saved.local:fresh();
+ account=id;session=s;base=saved&&valid(saved.base)?ensure300(saved.base):clone(defaults);revision=saved?.revision??null;
+ state=saved&&valid(saved.local)?ensure300(saved.local):fresh();
  if(importGuest&&!saved&&valid(guest)&&!eq(snapshot(guest),defaults)){
    // A device's guest data stays independently recoverable.
    if(confirm("Import this browser's local workouts, results and settings into your WOD account? Your guest data will also be retained."))state={...clone(guest),active:null};
  }
  page=state.active?"active":"library";saveCache();render();if(state.active?.running||state.active?.countdownUntil)keepAwake();
 }
-function switchGuest(){account=null;base=null;revision=null;paused=false;conflict=null;state=get(key,fresh());if(!valid(state))state=fresh();page=state.active?"active":"library";render();if(state.active?.running||state.active?.countdownUntil)keepAwake();status("Signed out · local guest history")}
+function switchGuest(){account=null;base=null;revision=null;paused=false;conflict=null;state=get(key,fresh());if(!valid(state))state=fresh();ensure300(state);page=state.active?"active":"library";render();if(state.active?.running||state.active?.countdownUntil)keepAwake();status("Signed out · local guest history")}
 async function request(path,method="GET",body,token,prefer){
  const headers={apikey:WOD_CLOUD_KEY,"Content-Type":"application/json"};if(token)headers.Authorization="Bearer "+token;if(prefer)headers.Prefer=prefer;
  const r=await fetch(WOD_CLOUD_URL+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -79,7 +79,7 @@ function merge3(b,l,r,prefer){
   return out
  }
  const favs=[...new Set([...b.favs,...l.favs,...r.favs])].filter(id=>value(b.favs.includes(id),l.favs.includes(id),r.favs.includes(id),"favorite "+id));
- const result={workouts:list("workouts"),history:list("history"),favs,audioMode:value(b.audioMode,l.audioMode,r.audioMode,"alert mode"),audioVolume:value(b.audioVolume,l.audioVolume,r.audioVolume,"alert volume")};
+ const result={workouts:list("workouts"),history:list("history"),favs,audioMode:value(b.audioMode,l.audioMode,r.audioMode,"alert mode"),audioVolume:value(b.audioVolume,l.audioVolume,r.audioVolume,"alert volume"),wod300Added:true};
  result.favs=result.favs.filter(id=>result.workouts.some(w=>w.id===id));return {result,conflicts};
 }
 function accept(s,rev){const changed=!eq(snapshot(state),s);state={...state,...clone(s),sound:s.audioMode!=="silent"};base=clone(s);revision=rev;saveCache();if(changed&&!state.active)render();}
@@ -92,13 +92,13 @@ async function sync(choice){
    const local=snapshot(state);
    if(row&&!valid(row.state))throw Error("Cloud data format is invalid. Local data preserved.");
    if(!row&&revision!==null)throw Error("The cloud record is missing. Local data preserved; please contact support.");
-   const remote=row?row.state:clone(defaults);
+   const remote=row?ensure300(clone(row.state)):clone(defaults);
    const {result,conflicts}=merge3(base||defaults,local,remote,choice);
    if(conflicts.length&&!choice){paused=true;conflict=conflicts;status("Sync paused: both devices changed "+conflicts.join(", ")+". Open Account to resolve.");return}
    // If account creates an active timer or mutates state during the network request,
    // keep its latest changes and merge them on the next sync.
    let saved=row;
-   if(!row||!eq(result,remote)){saved=await writeRow(result,row?.revision??null);if(!saved)continue}
+   if(!row||!eq(result,row.state)){saved=await writeRow(result,row?.revision??null);if(!saved)continue}
    const latest=snapshot(state);
    if(!eq(latest,local)){
     const delta=merge3(local,latest,result,"local").result;
